@@ -18,6 +18,7 @@ struct NodeTermIDENT {
     Token IDENT;
 };
 struct NodeExpr;
+struct NodeStmt;
 
 // struct NodeBinExprMul {
 //     NodeExpr* lhs;
@@ -49,8 +50,17 @@ struct NodeStmtLet {
     NodeExpr* expr;
 };
 
+struct NodeScope {
+    vector<NodeStmt> stmts;
+};
+
+struct NodeStmtIf {
+    NodeExpr* expr;
+    NodeScope* scope;
+};
+
 struct NodeStmt {
-    variant<NodeStmtExit*, NodeStmtLet*> vari;
+    variant<NodeStmtExit*, NodeStmtLet*, NodeStmtIf*> vari;
 };
 
 struct NodeProg {
@@ -116,6 +126,30 @@ public:
 
     }
 
+    optional<NodeScope*> parse_scope() {
+        if (!try_consume(TokenType::OPEN_CURLY, "expected {").has_value()) {
+            return {};
+        }
+        
+        auto scope = m_allocator.alloc<NodeScope>();
+        
+        while (peek().has_value() && peek().value().type != TokenType::CLOSE_CURLY) {
+            auto stmt = parse_stmt();
+            if (!stmt.has_value()) {
+                cerr << "Parser: Failed to parse statement in scope" << endl;
+                exit(EXIT_FAILURE);
+            }
+            scope->stmts.push_back(stmt.value());
+        }
+        
+        if (!try_consume(TokenType::CLOSE_CURLY, "expected }").has_value()) {
+            cerr << "Parser: Missing closing brace" << endl;
+            exit(EXIT_FAILURE);
+        }
+        
+        return scope;
+    }
+
     optional<NodeStmt> parse_stmt() {
         if (peek().has_value() && peek().value().type == TokenType::EXIT &&
             peek(1).has_value() && peek(1).value().type == TokenType::OPEN_PAREN) {
@@ -158,6 +192,31 @@ public:
             let_stmt->expr = node_expr.value();
             return NodeStmt{ .vari = let_stmt };
         }
+        else if (peek().has_value() && peek().value().type == TokenType::IF &&
+                 peek(1).has_value() && peek(1).value().type == TokenType::OPEN_PAREN) {
+            
+            consume(); // 'if'
+            consume(); // '('
+            
+            auto node_expr = parse_expr();
+            if (!node_expr.has_value()) {
+                cerr << "Parser: Failed to parse if condition" << endl;
+                exit(EXIT_FAILURE);
+            }
+            
+            try_consume(TokenType::CLOSE_PAREN, "expected )");
+            
+            auto scope = parse_scope();
+            if (!scope.has_value()) {
+                cerr << "Parser: Failed to parse if scope" << endl;
+                exit(EXIT_FAILURE);
+            }
+            
+            auto if_stmt = m_allocator.alloc<NodeStmtIf>();
+            if_stmt->expr = node_expr.value();
+            if_stmt->scope = scope.value();
+            return NodeStmt{ .vari = if_stmt };
+        }
         return {};
     }
 
@@ -190,7 +249,7 @@ private:
     }
 
     inline optional<Token> try_consume(TokenType type) {
-        if (peek().has_value() || peek().value().type == type) {
+        if (peek().has_value() && peek().value().type == type) {
             return consume();
         }
         else {
@@ -199,7 +258,7 @@ private:
     }
 
     inline optional<Token> try_consume(TokenType type , const string& err_msg) {
-        if (peek().has_value() || peek().value().type == type) {
+        if (peek().has_value() && peek().value().type == type) {
             return consume();
         }
         else {

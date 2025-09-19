@@ -10,6 +10,9 @@ enum class  TokenType {
     LET,
     EQUALS,
     PLUS,
+    IF,
+    OPEN_CURLY,
+    CLOSE_CURLY,
 };
 
 struct Token {
@@ -47,6 +50,11 @@ public:
                 }
                 else if (buf == "let") {
                     tokens.push_back({.type = TokenType::LET});
+                    buf.clear();
+                    continue;
+                }
+                else if (buf == "if") {
+                    tokens.push_back({.type = TokenType::IF});
                     buf.clear();
                     continue;
                 }
@@ -93,6 +101,14 @@ public:
                 consume();
                 tokens.push_back({.type = TokenType::PLUS});
                 continue;
+            }
+            else if (peek().value() == '{') {
+                tokens.push_back({.type = TokenType::OPEN_CURLY});
+                consume();
+            }
+            else if (peek().value() == '}') {
+                tokens.push_back({.type = TokenType::CLOSE_CURLY});
+                consume();
             }
             else if (isspace(peek().value()))
             {
