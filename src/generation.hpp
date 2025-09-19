@@ -62,6 +62,12 @@ public:
         std::visit(visitor, expr->vari);
     }
 
+    void gen_scope(const NodeScope* scope) {
+        for (const auto& stmt : scope->stmts) {
+            gen_stmt(&stmt);
+        }
+    }
+
     void gen_stmt(const NodeStmt* stmt) {
         struct StmtVisitor {
             Generator* gen;
@@ -80,6 +86,15 @@ public:
                 gen->m_vars.insert({ stmt_let->ident.value.value(),
                                      vari { .stack_loc = gen->m_stack_size } });
                 gen->gen_expr(stmt_let->expr);
+            }
+            void operator()(const NodeStmtIf* stmt_if) {
+                gen->gen_expr(stmt_if->expr);
+                gen->pop("rax");
+                string end_label = gen->create_label();
+                gen->m_output << "    test rax, rax\n";
+                gen->m_output << "    jz " << end_label << "\n";
+                gen->gen_scope(stmt_if->scope);
+                gen->m_output << end_label << ":\n";
             }
         };
         StmtVisitor visitor { this };
@@ -102,6 +117,13 @@ private:
         m_output << "    pop " << reg << "\n";
         m_stack_size--;
     }
+    
+    string create_label() {
+        stringstream ss;
+        ss << "label" << m_label_count++;
+        return ss.str();
+    }
+    
     struct vari {
         size_t stack_loc;
     };
@@ -109,5 +131,6 @@ private:
     NodeProg m_prog;
     stringstream m_output;
     size_t m_stack_size = 0;
+    size_t m_label_count = 0;
     unordered_map<string, vari> m_vars;
 };
