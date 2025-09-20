@@ -57,10 +57,15 @@ struct NodeScope {
 struct NodeStmtIf {
     NodeExpr* expr;
     NodeScope* scope;
+    optional<NodeScope*> else_scope;
+};
+
+struct NodeStmtPrint {
+    NodeExpr* expr;
 };
 
 struct NodeStmt {
-    variant<NodeStmtExit*, NodeStmtLet*, NodeStmtIf*> vari;
+    variant<NodeStmtExit*, NodeStmtLet*, NodeStmtIf*, NodeStmtPrint*> vari;
 };
 
 struct NodeProg {
@@ -215,7 +220,38 @@ public:
             auto if_stmt = m_allocator.alloc<NodeStmtIf>();
             if_stmt->expr = node_expr.value();
             if_stmt->scope = scope.value();
+            
+            // Check for optional else clause
+            if (peek().has_value() && peek().value().type == TokenType::ELSE) {
+                consume(); // 'else'
+                auto else_scope = parse_scope();
+                if (!else_scope.has_value()) {
+                    cerr << "Parser: Failed to parse else scope" << endl;
+                    exit(EXIT_FAILURE);
+                }
+                if_stmt->else_scope = else_scope.value();
+            }
+            
             return NodeStmt{ .vari = if_stmt };
+        }
+        else if (peek().has_value() && peek().value().type == TokenType::PRINT &&
+                 peek(1).has_value() && peek(1).value().type == TokenType::OPEN_PAREN) {
+            
+            consume(); // 'print'
+            consume(); // '('
+            
+            auto node_expr = parse_expr();
+            if (!node_expr.has_value()) {
+                cerr << "Parser: Failed to parse print expression" << endl;
+                exit(EXIT_FAILURE);
+            }
+            
+            try_consume(TokenType::CLOSE_PAREN, "expected )");
+            try_consume(TokenType::SEMICOLON, "expected ;");
+            
+            auto print_stmt = m_allocator.alloc<NodeStmtPrint>();
+            print_stmt->expr = node_expr.value();
+            return NodeStmt{ .vari = print_stmt };
         }
         return {};
     }

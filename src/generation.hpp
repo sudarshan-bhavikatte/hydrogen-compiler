@@ -90,19 +90,93 @@ public:
             void operator()(const NodeStmtIf* stmt_if) {
                 gen->gen_expr(stmt_if->expr);
                 gen->pop("rax");
-                string end_label = gen->create_label();
                 gen->m_output << "    test rax, rax\n";
-                gen->m_output << "    jz " << end_label << "\n";
-                gen->gen_scope(stmt_if->scope);
-                gen->m_output << end_label << ":\n";
+                
+                if (stmt_if->else_scope.has_value()) {
+                    // If-else: need two labels
+                    string else_label = gen->create_label();
+                    string end_label = gen->create_label();
+                    
+                    gen->m_output << "    jz " << else_label << "\n";
+                    gen->gen_scope(stmt_if->scope);
+                    gen->m_output << "    jmp " << end_label << "\n";
+                    gen->m_output << else_label << ":\n";
+                    gen->gen_scope(stmt_if->else_scope.value());
+                    gen->m_output << end_label << ":\n";
+                } else {
+                    // If only: need one label
+                    string end_label = gen->create_label();
+                    gen->m_output << "    jz " << end_label << "\n";
+                    gen->gen_scope(stmt_if->scope);
+                    gen->m_output << end_label << ":\n";
+                }
+            }
+            void operator()(const NodeStmtPrint* stmt_print) {
+                gen->gen_expr(stmt_print->expr);
+                gen->pop("rax");
+                gen->gen_print_int();
             }
         };
         StmtVisitor visitor { this };
         std::visit(visitor, stmt->vari);
     }
 
+    void gen_print_int() {
+        // Convert integer in rax to string and print it
+        m_output << "    ; Print integer in rax\n";
+        m_output << "    mov rbx, rax\n";           // Save original value
+        m_output << "    mov rdi, print_buffer\n";  // Point to buffer
+        m_output << "    add rdi, 30\n";            // Point near end of buffer
+        m_output << "    mov byte [rdi+1], 10\n";   // Add newline after digits
+        m_output << "    mov byte [rdi+2], 0\n";    // Null terminator
+        
+        // Handle zero case
+        m_output << "    test rbx, rbx\n";
+        string convert_loop = create_label();
+        string done_convert = create_label();
+        string print_it = create_label();
+        
+        m_output << "    jnz " << convert_loop << "\n";
+        // Zero case
+        m_output << "    mov byte [rdi], '0'\n";
+        m_output << "    mov rsi, rdi\n";           // Start of string
+        m_output << "    mov rdx, 2\n";             // Length: '0' + newline
+        m_output << "    jmp " << print_it << "\n";
+        
+        // Convert digits (reverse order)
+        m_output << convert_loop << ":\n";
+        m_output << "    mov rax, rbx\n";           // Get current value
+        m_output << "    xor rdx, rdx\n";           // Clear rdx for division
+        m_output << "    mov rcx, 10\n";            // Divisor
+        m_output << "    div rcx\n";                // rax = rax/10, rdx = rax%10
+        m_output << "    add rdx, '0'\n";           // Convert remainder to ASCII
+        m_output << "    mov [rdi], dl\n";          // Store digit
+        m_output << "    dec rdi\n";                // Move to previous position
+        m_output << "    mov rbx, rax\n";           // Update value
+        m_output << "    test rbx, rbx\n";          // Check if quotient is 0
+        m_output << "    jnz " << convert_loop << "\n";
+        
+        // Calculate length and print
+        m_output << "    inc rdi\n";                // Move to first digit
+        m_output << "    mov rsi, rdi\n";           // Start of string
+        m_output << "    mov rdx, print_buffer\n";  // Calculate length
+        m_output << "    add rdx, 32\n";            // End of buffer
+        m_output << "    sub rdx, rdi\n";           // Length = end - start
+        
+        m_output << print_it << ":\n";
+        m_output << "    mov rax, 1\n";             // sys_write
+        m_output << "    mov rdi, 1\n";             // stdout
+        m_output << "    syscall\n";
+    }
+
     string gen_prog() {
-        m_output << "global _start\n_start:\n";
+        m_output << "section .data\n";
+        m_output << "    newline db 10, 0\n";
+        m_output << "section .bss\n";
+        m_output << "    print_buffer resb 32\n";
+        m_output << "section .text\n";
+        m_output << "global _start\n";
+        m_output << "_start:\n";
         for (const auto& stmt : m_prog.stmts) {
             gen_stmt(&stmt);
         }

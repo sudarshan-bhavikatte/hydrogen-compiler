@@ -11,6 +11,8 @@ enum class  TokenType {
     EQUALS,
     PLUS,
     IF,
+    ELSE,
+    PRINT,
     OPEN_CURLY,
     CLOSE_CURLY,
 };
@@ -55,6 +57,16 @@ public:
                 }
                 else if (buf == "if") {
                     tokens.push_back({.type = TokenType::IF});
+                    buf.clear();
+                    continue;
+                }
+                else if (buf == "else") {
+                    tokens.push_back({.type = TokenType::ELSE});
+                    buf.clear();
+                    continue;
+                }
+                else if (buf == "print") {
+                    tokens.push_back({.type = TokenType::PRINT});
                     buf.clear();
                     continue;
                 }
